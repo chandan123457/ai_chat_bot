@@ -16,7 +16,7 @@ import { Mic, Code, BarChart3 } from 'lucide-react';
 type Tab = 'demo' | 'docs' | 'performance';
 
 function App() {
-  const [apiKey, setApiKey] = useState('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');
+  const [apiKey, setApiKey] = useState('');
   const [selectedAgent, setSelectedAgent] = useState<BaseAgent>(new GenericAgent());
   const [activeTab, setActiveTab] = useState<Tab>('demo');
   const [latencyStats, setLatencyStats] = useState<Record<string, number>>({});

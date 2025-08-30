@@ -4,7 +4,7 @@
  */
 
 import { BaseAgent, AgentConfig } from './BaseAgent';
-import { LLMService } from '../services/LLMService';
+import { LLMService, LLMMessage } from '../services/LLMService';
 import { ConversationTurn } from '../core/VoiceAgent';
 
 export class GenericAgent extends BaseAgent {
@@ -43,6 +43,52 @@ Remember: This is a voice conversation, so prioritize clarity and natural flow o
     super(config);
   }
 
+  protected buildMessages(
+    userInput: string,
+    conversationHistory: ConversationTurn[]
+  ): LLMMessage[] {
+    const now = new Date();
+    const currentDateTime = now.toLocaleString('en-US', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      timeZoneName: 'short'
+    });
+
+    const messages: LLMMessage[] = [
+      {
+        role: 'system',
+        content: `${this.config.systemPrompt}
+
+CURRENT CONTEXT:
+- Current date and time: ${currentDateTime}
+- You have access to this real-time information and can tell users the current time when asked.
+- Always provide helpful, accurate responses using this context.`
+      }
+    ];
+
+    // Add conversation history (last 10 turns to avoid token limits)
+    const recentHistory = conversationHistory.slice(-10);
+    for (const turn of recentHistory) {
+      messages.push(
+        { role: 'user', content: turn.userInput },
+        { role: 'assistant', content: turn.agentResponse }
+      );
+    }
+
+    // Add current user input
+    messages.push({
+      role: 'user',
+      content: userInput
+    });
+
+    return messages;
+  }
+
   public async processInput(
     userInput: string,
     conversationHistory: ConversationTurn[],
@@ -67,7 +113,26 @@ Remember: This is a voice conversation, so prioritize clarity and natural flow o
       return response.content;
     } catch (error) {
       console.error('Generic Agent Error:', error);
-      return "I apologize, but I'm having trouble processing your request right now. Could you please try rephrasing that?";
+      console.error('Messages sent to LLM:', JSON.stringify(messages, null, 2));
+      console.error('Model used:', this.config.model);
+      console.error('Full error details:', error);
+      
+      // Return a more helpful error message with details
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      
+      if (errorMessage.includes('401') || errorMessage.includes('User not found')) {
+        return `❌ Invalid API Key: Your OpenRouter API key is invalid or expired. Please:\n1. Go to https://openrouter.ai/keys\n2. Generate a new API key\n3. Enter it in the API Configuration`;
+      }
+      
+      if (errorMessage.includes('403')) {
+        return `❌ Access Denied: Your API key doesn't have permission for this model. Try a different model or check your OpenRouter account.`;
+      }
+      
+      if (errorMessage.includes('429')) {
+        return `❌ Rate Limited: Too many requests. Please wait a moment and try again.`;
+      }
+      
+      return `❌ Connection Error: ${errorMessage}. Please check your internet connection and API key.`;
     }
   }
 }

@@ -85,6 +85,11 @@ export const VoiceInterface: React.FC<VoiceInterfaceProps> = ({ agent, apiKey })
           setIsSpeaking(false);
         });
 
+        voiceAgent.on('readyForNextInput', () => {
+          // Clear any interim transcription to show we're ready for next input
+          setCurrentTranscription('');
+        });
+
         voiceAgentRef.current = voiceAgent;
         setIsInitialized(true);
       } catch (error) {

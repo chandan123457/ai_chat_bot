@@ -11,6 +11,9 @@ export class STTService extends EventEmitter {
   private isListening: boolean = false;
   private shouldKeepListening: boolean = false;
   private isStarting: boolean = false;
+  private silenceTimer: NodeJS.Timeout | null = null;
+  private lastSpeechTime: number = 0;
+  private silenceThreshold: number = 2000; // 2 seconds of silence
 
   constructor(options?: SpeechRecognitionInit) {
     super();
@@ -51,7 +54,13 @@ export class STTService extends EventEmitter {
       this.isStarting = false;
       this.emit('speechEnd');
       
-      // Auto-restart if we should keep listening
+      // Clear any silence timer
+      if (this.silenceTimer) {
+        clearTimeout(this.silenceTimer);
+        this.silenceTimer = null;
+      }
+      
+      // Always auto-restart if we should keep listening (until user clicks stop)
       if (this.shouldKeepListening && this.recognition && !this.isStarting) {
         this.isStarting = true;
         setTimeout(() => {
@@ -61,21 +70,23 @@ export class STTService extends EventEmitter {
             } catch (error) {
               this.isStarting = false;
               console.log('Auto-restart failed, retrying...', error);
+              // Retry once more
               setTimeout(() => {
                 if (this.shouldKeepListening && this.recognition && !this.isListening) {
                   try {
                     this.recognition.start();
                   } catch (retryError) {
                     this.isStarting = false;
-                    this.emit('error', retryError as Error);
+                    console.log('Auto-restart failed twice, stopping...', retryError);
+                    this.shouldKeepListening = false;
                   }
                 }
-              }, 200);
+              }, 500);
             }
           } else {
             this.isStarting = false;
           }
-        }, 100); // Small delay to prevent rapid restarts
+        }, 300); // Shorter delay for better responsiveness
       }
     };
 
@@ -89,17 +100,44 @@ export class STTService extends EventEmitter {
 
         if (result.isFinal) {
           finalTranscript += transcript;
+          this.lastSpeechTime = Date.now();
         } else {
           interimTranscript += transcript;
+          this.lastSpeechTime = Date.now();
         }
       }
 
+      // Clear any existing silence timer
+      if (this.silenceTimer) {
+        clearTimeout(this.silenceTimer);
+        this.silenceTimer = null;
+      }
+
       if (finalTranscript) {
-        this.emit('transcription', finalTranscript.trim());
+        const cleanTranscript = finalTranscript.trim();
+        // Only emit if transcript has meaningful content (more than 2 characters)
+        if (cleanTranscript.length > 2) {
+          this.emit('transcription', cleanTranscript);
+          // Don't stop listening - keep going for next input
+          // Just clear the timer since we got valid speech
+          if (this.silenceTimer) {
+            clearTimeout(this.silenceTimer);
+            this.silenceTimer = null;
+          }
+        }
       }
 
       if (interimTranscript) {
         this.emit('interimTranscription', interimTranscript.trim());
+        
+        // Set silence timer for interim results - but don't stop, just pause briefly
+        this.silenceTimer = setTimeout(() => {
+          // If no speech for silenceThreshold time, just clear interim but keep listening
+          if (Date.now() - this.lastSpeechTime >= this.silenceThreshold) {
+            // Just emit that we're ready for next input, don't stop
+            this.emit('readyForNextInput');
+          }
+        }, this.silenceThreshold);
       }
     };
 
@@ -149,6 +187,12 @@ export class STTService extends EventEmitter {
   public stopListening(): void {
     this.shouldKeepListening = false;
     this.isStarting = false;
+    
+    // Clear silence timer
+    if (this.silenceTimer) {
+      clearTimeout(this.silenceTimer);
+      this.silenceTimer = null;
+    }
     
     if (this.recognition) {
       try {

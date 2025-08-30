@@ -86,6 +86,10 @@ export class VoiceAgent extends EventEmitter {
       this.emit('error', { type: 'stt', error, turnId: this.currentTurnId });
     });
 
+    this.sttService.on('readyForNextInput', () => {
+      this.emit('readyForNextInput', { turnId: this.currentTurnId });
+    });
+
     // TTS Events
     this.ttsService.on('speechStart', () => {
       this.emit('speechOutputStart', { turnId: this.currentTurnId });
@@ -119,6 +123,13 @@ export class VoiceAgent extends EventEmitter {
         this.latencyTracker = {};
         this.lastUserInput = '';
         this.lastAgentResponse = '';
+        
+        // Restart listening immediately for continuous conversation
+        setTimeout(() => {
+          if (this.sttService.getState().shouldKeepListening) {
+            this.sttService.startListening();
+          }
+        }, 200); // Very short delay - just enough to avoid capturing agent's voice
       }
     });
   }

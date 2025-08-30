@@ -34,6 +34,24 @@ export class LLMService extends EventEmitter {
     options: Record<string, any> = {}
   ): Promise<LLMResponse> {
     try {
+      const requestBody = {
+        model,
+        messages,
+        max_tokens: options.maxTokens || 1000,
+        temperature: options.temperature || 0.7,
+        top_p: options.topP || 0.9,
+        stream: false,
+        ...options
+      };
+
+      console.log('LLM Request:', {
+        url: `${this.baseUrl}/chat/completions`,
+        model,
+        messageCount: messages.length,
+        hasApiKey: !!this.apiKey,
+        apiKeyStart: this.apiKey.substring(0, 10) + '...'
+      });
+
       const response = await fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
@@ -42,22 +60,21 @@ export class LLMService extends EventEmitter {
           'HTTP-Referer': window.location.origin,
           'X-Title': 'Voice Agent Framework'
         },
-        body: JSON.stringify({
-          model,
-          messages,
-          max_tokens: options.maxTokens || 1000,
-          temperature: options.temperature || 0.7,
-          top_p: options.topP || 0.9,
-          stream: false,
-          ...options
-        })
+        body: JSON.stringify(requestBody)
       });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
-        throw new Error(
-          `LLM API error: ${response.status} - ${errorData?.error?.message || response.statusText}`
-        );
+        const errorMessage = `LLM API error: ${response.status} - ${errorData?.error?.message || response.statusText}`;
+        console.error('LLM Service Error Details:', {
+          status: response.status,
+          statusText: response.statusText,
+          errorData,
+          url: `${this.baseUrl}/chat/completions`,
+          model,
+          messageCount: messages.length
+        });
+        throw new Error(errorMessage);
       }
 
       const data = await response.json();
